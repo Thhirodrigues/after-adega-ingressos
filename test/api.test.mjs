@@ -714,6 +714,9 @@ test('mercado pago: link, webhook assinado, valor conferido, idempotência', { s
     assert.equal(prefs[0].items[0].unit_price, p.json.total_centavos / 100);
     assert.equal(prefs[0].external_reference, cod);
     assert.equal(prefs[0].payment_methods.installments, 1);
+    // o link vale pelo menos 30 min além da reserva (quem vai ao app do banco e volta não vê "não está disponível")
+    const pedAtual = (await c.get(`/api/pedidos/${cod}`)).json;
+    assert.ok(Date.parse(prefs[0].expiration_date_to) / 1000 >= pedAtual.expira_em + 30 * 60 - 5);
     const lp = await c.post(`/api/pedidos/${cod}/pagar-mp`, { metodo: 'pix' });
     assert.equal(lp.status, 200);
     const exc = (n) => prefs[n].payment_methods.excluded_payment_types.map((x) => x.id);

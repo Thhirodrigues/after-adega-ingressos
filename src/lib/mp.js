@@ -27,13 +27,20 @@ async function chamar(env, metodo, caminho, corpo, chaveIdem) {
   return json;
 }
 
+// Minutos que o link do Mercado Pago continua valendo depois do fim da reserva.
+export const LINK_FOLGA_MIN = 30;
+
 // Cria o link de pagamento do pedido. Pix e cartão (à vista, sem parcelar); sem boleto.
 // metodo: 'cartao' (só cartão de crédito), 'pix' (só Pix) ou nada (o comprador escolhe no Mercado Pago).
 export async function criarPreferencia(env, { origem, pedido, metodo = null }) {
   const sem = ['ticket', 'atm'];
   if (metodo === 'cartao') sem.push('bank_transfer');
   if (metodo === 'pix') sem.push('credit_card', 'debit_card', 'prepaid_card');
-  const exp = new Date(pedido.expira_em * 1000).toISOString();
+  // O link vale mais que a reserva: quem sai para o app do banco pagar o Pix (ou demora no cartão) e volta
+  // depois do prazo não pode cair em "O que você queria pagar não está disponível". Pagamento que chega com a
+  // reserva vencida é confirmado se ainda houver ingresso (senão o admin é avisado para devolver).
+  const agoraS = Math.floor(Date.now() / 1000);
+  const exp = new Date((Math.max(pedido.expira_em, agoraS) + LINK_FOLGA_MIN * 60) * 1000).toISOString();
   const corpo = {
     items: [{
       id: pedido.codigo,
@@ -51,7 +58,8 @@ export async function criarPreferencia(env, { origem, pedido, metodo = null }) {
     expiration_date_to: exp,
     statement_descriptor: 'FAST PASS',
   };
-  const pref = await chamar(env, 'POST', '/checkout/preferences', corpo, `pref-${pedido.codigo}-${pedido.expira_em}-${metodo || 'todos'}`);
+  // Chave nova a cada minuto: tocar de novo em "Pagar" gera um link novo (nunca devolve um link antigo já vencido).
+  const pref = await chamar(env, 'POST', '/checkout/preferences', corpo, `pref-${pedido.codigo}-${metodo || 'todos'}-${Math.floor(agoraS / 60)}`);
   return { id: pref.id, url: pref.init_point };
 }
 
